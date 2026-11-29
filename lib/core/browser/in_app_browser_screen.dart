@@ -201,6 +201,9 @@ class InAppBrowserScreen extends StatefulWidget {
   State<InAppBrowserScreen> createState() => _InAppBrowserScreenState();
 }
 
+import 'package:hermes_android/core/services/cloudflare_access_storage.dart';
+import 'package:hermes_android/core/widgets/cloudflare_access_headers_dialog.dart';
+
 class _InAppBrowserScreenState extends State<InAppBrowserScreen>
     with WidgetsBindingObserver {
   /// Replaced when the system kills the renderer ([_onRendererGone]).
@@ -208,6 +211,10 @@ class _InAppBrowserScreenState extends State<InAppBrowserScreen>
   final TextEditingController _address = TextEditingController();
   final FocusNode _addressFocus = FocusNode(debugLabel: 'browser-address');
   late Future<void> _ready;
+
+  late final CloudflareAccessStorage _cloudflareAccessStorage =
+      CloudflareAccessStorage();
+  Map<String, String> _cloudflareAccessHeaders = {};
 
   /// Which WebView this is: a new one after a dead renderer.
   int _webGeneration = 0;
@@ -303,8 +310,36 @@ class _InAppBrowserScreenState extends State<InAppBrowserScreen>
       _loading = true;
       unawaited(_load(initial));
     }
+    if (widget.agentConnectionId != null) {
+      unawaited(_cloudflareAccessStorage
+          .readCloudflareAccessHeaders(widget.agentConnectionId!)
+          .then((headers) {
+        if (mounted) setState(() => _cloudflareAccessHeaders = headers);
+      }));
+    }
     _syncAddressField();
   }
+
+  Future<void> _saveCloudflareAccessHeaders(Map<String, String> headers) async {
+    if (widget.agentConnectionId == null) return;
+    await _cloudflareAccessStorage.writeCloudflareAccessHeaders(
+        widget.agentConnectionId!, headers);
+    if (mounted) setState(() => _cloudflareAccessHeaders = headers);
+  }
+
+  void _manageCloudflareAccessHeaders() async {
+    final updatedHeaders = await showHermesDialog<Map<String, String>>(
+      context: context,
+      builder: (context) => CloudflareAccessHeadersDialog(
+        initialHeaders: _cloudflareAccessHeaders,
+      ),
+    );
+    if (updatedHeaders != null) {
+      await _saveCloudflareAccessHeaders(updatedHeaders);
+      _reload();
+    }
+  }
+
 
   @override
   void didUpdateWidget(InAppBrowserScreen oldWidget) {
@@ -796,7 +831,11 @@ class _InAppBrowserScreenState extends State<InAppBrowserScreen>
       final reach = widget.loopbackReach;
       if (reach == null) {
         _awaited = uri.toString();
+<<<<<<< HEAD
         await _controller.loadRequest(uri);
+=======
+        await _controller.loadRequest(uri, headers: _cloudflareAccessHeaders);
+>>>>>>> feat/cf-access-headers
         return;
       }
       final resolution = await reach.resolve(uri, ownerId: _ownerId);
@@ -804,12 +843,16 @@ class _InAppBrowserScreenState extends State<InAppBrowserScreen>
       switch (resolution.status) {
         case BrowserLoopbackStatus.passthrough:
           _awaited = resolution.uri.toString();
+<<<<<<< HEAD
           await _controller.loadRequest(resolution.uri);
+=======
+          await _controller.loadRequest(resolution.uri, headers: _cloudflareAccessHeaders);
+>>>>>>> feat/cf-access-headers
         case BrowserLoopbackStatus.forwarded:
           _awaited = resolution.uri.toString();
           await _controller.loadRequest(
             resolution.uri,
-            headers: resolution.headers,
+            headers: {...?resolution.headers, ..._cloudflareAccessHeaders},
           );
         case BrowserLoopbackStatus.unsupportedHttps:
           setState(() {
@@ -1194,6 +1237,15 @@ class _InAppBrowserScreenState extends State<InAppBrowserScreen>
           ] else
             Expanded(child: _buildAddressField(strings, colors)),
           ?widget.tab?.barAction,
+          if (widget.agentConnectionId != null) ...[
+            IconButton(
+              key: const ValueKey('in-app-browser-cloudflare-access-headers'),
+              tooltip: strings.brwCloudflareAccessHeaders,
+              color: colors.textPrimary,
+              onPressed: _manageCloudflareAccessHeaders,
+              icon: const Icon(HIcons.security_rounded),
+            ),
+          ],
           IconButton(
             key: const ValueKey('in-app-browser-open-external'),
             tooltip: strings.brwOpenExternal,

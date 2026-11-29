@@ -262,6 +262,8 @@
   "@commonSave": {
     "description": "Botón guardar genérico"
   },
+  "commonKey": "Clave",
+  "commonValue": "Valor",
   "commonOpen": "Abrir",
   "a11yShowSecret": "Mostrar secreto",
   "a11yHideSecret": "Ocultar secreto",
@@ -778,6 +780,7 @@
   "brwAgentOfferOpen": "Ver",
   "brwAgentOfferDismiss": "Descartar",
   "brwAgentReading": "Hermes está leyendo esta página",
+  "brwCloudflareAccessHeaders": "Cabeceras Cloudflare Access",
   "brwCleartextTitle": "Esta app solo abre páginas https",
   "brwCleartextBody": "La página usa http, sin cifrar, y aquí no se puede cargar. Ábrela en el navegador del sistema.",
   "brwRendererGone": "La página se ha cerrado",

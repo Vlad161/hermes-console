@@ -1,0 +1,57 @@
+name: Android CF Release Build
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'android/**'
+      - 'lib/**'
+      - 'pubspec.yaml'
+      - '.github/workflows/build-cf.yml'
+
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'zulu'
+          java-version: '17'
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.47.1' # Match your local Flutter version
+          channel: 'stable'
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      - name: Create key.properties
+        run: |
+          echo "storeFile=hermes_console_cf.jks" >> android/key.properties
+          echo "storePassword=${{ secrets.CF_KEYSTORE_PASSWORD }}" >> android/key.properties
+          echo "keyAlias=${{ secrets.CF_KEY_ALIAS }}" >> android/key.properties
+          echo "keyPassword=${{ secrets.CF_KEY_PASSWORD }}" >> android/key.properties
+        working-directory: android/app
+
+      - name: Decode Keystore
+        run: |
+          echo ${{ secrets.CF_KEYSTORE_BASE64 }} | base64 --decode > android/app/hermes_console_cf.jks
+
+      - name: Build Android CF Release APK
+        run: flutter build apk --release --flavor cf
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: hermes-console-cf-apk
+          path: build/app/outputs/apk/cf/release/app-cf-release.apk
