@@ -41,6 +41,8 @@ android {
        targetSdk = 36
        versionCode = flutter.versionCode
        versionName = flutter.versionName
+       // Etiqueta del lanzador; cada flavor puede sobrescribirla.
+       manifestPlaceholders["appLabel"] = "Console"
    }
 
    signingConfigs {
@@ -76,6 +78,14 @@ android {
            // permite probar el mismo código sin desinstalar ni perder datos.
            applicationIdSuffix = ".qa"
            versionNameSuffix = "-qa"
+       }
+       create("cf") {
+           // Fork privado con cabeceras Cloudflare Access. Convive con la app
+           // original (otro applicationId) y se firma con su propia keystore.
+           dimension = "distribution"
+           applicationIdSuffix = ".cf"
+           versionNameSuffix = "-cf"
+           manifestPlaceholders["appLabel"] = "Hermes Console CF"
        }
    }
 

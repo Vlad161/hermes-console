@@ -768,6 +768,14 @@ class _OnboardingScreenState extends State<OnboardingScreen>
                   done = await _tokenAndSave(draft, request.secret);
               }
               final signedIn = done;
+              if (signedIn != null) {
+                // Extra headers for the Dashboard origin (Cloudflare Access
+                // service token or any custom pair). Empty removes them.
+                await widget.connManager.setExtraHeaders(
+                  signedIn.id,
+                  request.extraHeaders,
+                );
+              }
               if (signedIn != null && tunnel != null) {
                 await _sshTunnels?.persist(
                   signedIn.id,

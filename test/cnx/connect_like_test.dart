@@ -398,4 +398,54 @@ void main() {
       expect(secrets.password, HermesShapedServer.pass);
     });
   });
+
+  group('Extra headers', () {
+    testWidgets('Browser + Cloudflare preset keeps the service token', (
+      tester,
+    ) async {
+      final server = (await tester.runAsync(_brokerServer))!;
+      addTearDown(() => server.close(force: true));
+      final url = 'http://127.0.0.1:${server.port}';
+      final manager = await _open(
+        tester,
+        browser: (launch) async {
+          final back = Uri.parse(
+            launch.queryParameters['redirect_uri']!,
+          ).replace(
+            queryParameters: {
+              'code': 'synthetic-code',
+              'state': launch.queryParameters['state']!,
+            },
+          );
+          final native = HttpClient();
+          try {
+            final res = await (await native.getUrl(back)).close();
+            await res.drain<void>();
+          } finally {
+            native.close(force: true);
+          }
+          return true;
+        },
+      );
+      // The section exists only for the browser sign-in.
+      expect(find.byKey(const ValueKey('cnx-headers-preset')), findsNothing);
+      await _method(tester, 'browser');
+      expect(find.byKey(const ValueKey('cnx-headers-preset')), findsOneWidget);
+      await _tap(tester, 'cnx-headers-preset');
+      await tester.tap(find.byKey(const ValueKey('cnx-headers-cloudflare')));
+      await tester.pumpAndSettle();
+      await _type(tester, 'cnx-cf-client-id', 'id.access');
+      await _type(tester, 'cnx-cf-client-secret', 'secret-value');
+      await _type(tester, 'manual-address', url);
+      await tester.tap(find.byKey(const ValueKey('manual-connect')));
+      await _wait(tester, ms: 3000);
+      await tester.pump(const Duration(seconds: 3));
+      final saved = manager.getConnections().single;
+      final headers = await manager.readExtraHeaders(saved.id);
+      expect(headers, {
+        'CF-Access-Client-Id': 'id.access',
+        'CF-Access-Client-Secret': 'secret-value',
+      });
+    });
+  });
 }
