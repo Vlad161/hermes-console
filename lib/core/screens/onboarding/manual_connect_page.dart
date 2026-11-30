@@ -974,7 +974,7 @@ class _ManualConnectPageState extends State<ManualConnectPage>
             ),
           ),
         ],
-        if (_method == ConnectMethod.browser) ...[
+        if (_method == ConnectMethod.browser)
           _row(
             3,
             Text(
@@ -983,8 +983,9 @@ class _ManualConnectPageState extends State<ManualConnectPage>
               style: _small(c.textSecondary),
             ),
           ),
-          ..._extraHeadersSection(s, c),
-        ],
+        // Headers apply to every sign-in method: an Access-protected Dashboard
+        // needs them for the password login and token exchange too.
+        ..._extraHeadersSection(s, c),
         if (_method == ConnectMethod.token)
           _row(
             3,

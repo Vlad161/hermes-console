@@ -10,6 +10,7 @@ import 'package:http/http.dart' as http;
 import 'package:url_launcher/url_launcher.dart';
 
 import '../utils/transport_privacy.dart';
+import 'secure_storage.dart';
 import 'strings/oauth_callback_copy.dart';
 
 /// Deliberately body-free: provider messages, codes and tokens are not diagnostics.
@@ -281,6 +282,13 @@ class MobileOAuthLogin {
       (foreground ?? _lifecycleResumed)(),
       result.future.then<void>((_) {}),
     ]);
+    // Extra headers for this connection (Cloudflare Access and others): the
+    // token exchange and /api/auth/me must carry them, or an Access-protected
+    // Dashboard answers with its login page instead of JSON.
+    Map<String, String>? extraCache;
+    Future<Map<String, String>> extraHeaders() async =>
+        extraCache ??= await SecureStorage().readExtraHeaders(connectionId);
+
     Future<Map<String, dynamic>> request(
       String path, {
       Map<String, dynamic>? body,
@@ -293,6 +301,7 @@ class MobileOAuthLogin {
         Uri.parse('$target$path'),
       )..followRedirects = false;
       req.headers['Content-Type'] = 'application/json';
+      req.headers.addAll(await extraHeaders());
       if (bearer != null) req.headers['Authorization'] = 'Bearer $bearer';
       if (body != null) req.body = jsonEncode(body);
       final response = await client

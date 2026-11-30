@@ -722,6 +722,12 @@ class _OnboardingScreenState extends State<OnboardingScreen>
                   ),
                 );
             if (_v2Public(draft)) return NativePasswordFailure.failed;
+            // Save the extra headers first: the sign-in itself (native
+            // password, token exchange) has to carry them through Access.
+            await widget.connManager.setExtraHeaders(
+              draft.id,
+              request.extraHeaders,
+            );
             try {
               switch (request.method) {
                 case ConnectMethod.password:

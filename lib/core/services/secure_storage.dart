@@ -4,6 +4,8 @@ import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
+import '../models/custom_headers.dart';
+
 /// Wraps flutter_secure_storage for API key storage using Android Keystore.
 class SecureStorage {
   final FlutterSecureStorage _storage;
@@ -103,6 +105,12 @@ class SecureStorage {
 
   Future<void> deleteExtraHeaders(String connectionId) =>
       _storage.delete(key: _headersKey(connectionId));
+
+  /// Cabeceras extra ya decodificadas (vacío si no hay o están corruptas).
+  Future<Map<String, String>> readExtraHeaders(String connectionId) async {
+    final raw = await readExtraHeadersRaw(connectionId);
+    return CustomHeaders.decode(raw);
+  }
 
   Future<void> deleteDashboardSecrets(String connectionId) async {
     for (final f in const ['token', 'user', 'pass']) {
