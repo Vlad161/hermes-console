@@ -91,7 +91,10 @@ jobs:
         run: |
           set -Eeuo pipefail
           mkdir -p dist
-          name="HermesConsoleCF-${GITHUB_REF_NAME:-${GITHUB_SHA::7}}.apk"
+          # On pull_request GITHUB_REF_NAME is "<n>/merge": sanitize it.
+          ref="${GITHUB_REF_NAME:-${GITHUB_SHA::7}}"
+          safe="${ref//\//-}"
+          name="HermesConsoleCF-${safe}.apk"
           cp build/app/outputs/apk/cf/release/app-cf-release.apk "dist/$name"
           cd dist
           sha256sum ./*.apk > SHA256SUMS.txt
