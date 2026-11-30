@@ -15,7 +15,7 @@ permissions:
 
 concurrency:
   group: build-cf-${{ github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 jobs:
   build:
@@ -55,8 +55,13 @@ jobs:
       - name: Analyze
         run: flutter analyze --fatal-infos
 
-      - name: Test
-        run: flutter test --concurrency=1 -x opt-in
+      # The full suite runs in Code Quality Checks; this workflow only needs the
+      # feature's own tests to gate the artifact.
+      - name: Test (feature)
+        run: |
+          flutter test --concurrency=1 \
+            test/core/models/custom_headers_test.dart \
+            test/cnx/connect_like_test.dart
 
       # key.properties lives at the repository root: gradle reads
       # rootProject.projectDir.parentFile.resolve("key.properties").
