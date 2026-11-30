@@ -20,6 +20,7 @@ import '../../design/hermes_design.dart'
         HermesSelectField,
         HermesSpace,
         HermesType;
+import '../../models/custom_headers.dart';
 import '../../services/dashboard_address.dart';
 import '../../services/native_password_login.dart';
 import '../../services/server_warmup.dart' show isNousCloudHost;
@@ -79,6 +80,7 @@ class ConnectRequest {
     this.user = '',
     this.secret = '',
     this.remember = false,
+    this.extraHeaders = const {},
     this.connectionId,
     this.tunnel,
   });
@@ -94,6 +96,11 @@ class ConnectRequest {
   /// The password, or the token; empty for the browser.
   final String secret;
   final bool remember;
+
+  /// Extra HTTP headers for this connection (Cloudflare Access preset or any
+  /// custom name/value pair). Values may be secrets; they are stored in the
+  /// Keystore, never in prefs or logs.
+  final Map<String, String> extraHeaders;
 
   /// The id the connection must take, when something already carries it (an
   /// open SSH tunnel).
@@ -144,6 +151,21 @@ class ManualConnectPage extends StatefulWidget {
 }
 
 enum _Check { idle, checking, found, unreachable, publicHttp }
+
+/// Cómo se rellenan las cabeceras extra bajo «Connect manually → Browser».
+enum _HeaderPreset { none, cloudflare, custom }
+
+/// Una fila nombre/valor del preset «Custom». Los controladores los libera la
+/// página.
+class _HeaderRow {
+  final name = TextEditingController();
+  final value = TextEditingController();
+
+  void dispose() {
+    name.dispose();
+    value.dispose();
+  }
+}
 
 /// Reads a copied Nous Cloud address out of free text.
 abstract final class ManualConnectPageHosts {
@@ -200,6 +222,13 @@ class _ManualConnectPageState extends State<ManualConnectPage>
   bool _busy = false;
   NativePasswordFailure? _failure;
 
+  // Extra headers (browser sign-in): Cloudflare Access preset or custom rows.
+  _HeaderPreset _headerPreset = _HeaderPreset.none;
+  final TextEditingController _cfClientId = TextEditingController();
+  final TextEditingController _cfClientSecret = TextEditingController();
+  final List<_HeaderRow> _headerRows = [];
+  bool _revealHeaderSecret = false;
+
   // SSH tab.
   final String _tunnelId = const Uuid().v4();
   String? _tunnelSignature;
@@ -233,6 +262,11 @@ class _ManualConnectPageState extends State<ManualConnectPage>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _debounce?.cancel();
+    _cfClientId.dispose();
+    _cfClientSecret.dispose();
+    for (final row in _headerRows) {
+      row.dispose();
+    }
     // A tunnel that never became a connection is closed with the page.
     if (!_signedIn && _tunnelSignature != null) {
       unawaited(_tunnels?.discard(_tunnelId));
@@ -426,6 +460,7 @@ class _ManualConnectPageState extends State<ManualConnectPage>
         user: _user.text.trim(),
         secret: method == ConnectMethod.token ? _token.text.trim() : _pass.text,
         remember: _remember,
+        extraHeaders: _collectExtraHeaders(),
       ),
     );
     if (!mounted) return;
@@ -562,6 +597,161 @@ class _ManualConnectPageState extends State<ManualConnectPage>
   /// The fields of a section, straight on the page: each one is already a
   /// box (its outline reads at 3:1), so no group is drawn around them; a box
   /// inside a box, split by a divider, read as neither on the device.
+  // ── Extra headers (browser sign-in) ──────────────────────────────────
+
+  Map<String, String> _collectExtraHeaders() {
+    switch (_headerPreset) {
+      case _HeaderPreset.none:
+        return const {};
+      case _HeaderPreset.cloudflare:
+        return CustomHeaders.cloudflareAccess(
+          clientId: _cfClientId.text,
+          clientSecret: _cfClientSecret.text,
+        );
+      case _HeaderPreset.custom:
+        final raw = <String, String>{};
+        for (final row in _headerRows) {
+          raw[row.name.text] = row.value.text;
+        }
+        return CustomHeaders.normalize(raw);
+    }
+  }
+
+  void _addHeaderRow() => setState(() => _headerRows.add(_HeaderRow()));
+
+  void _removeHeaderRow(_HeaderRow row) => setState(() {
+    _headerRows.remove(row);
+    row.dispose();
+  });
+
+  List<Widget> _extraHeadersSection(Strings s, HermesThemeColors c) => [
+    _row(4, HermesSectionHeader(s.cnxExtraHeaders)),
+    _fields([
+      _row(
+        5,
+        HermesSelectField<_HeaderPreset>(
+          key: const ValueKey('cnx-headers-preset'),
+          value: _headerPreset,
+          decoration: InputDecoration(labelText: s.cnxHeadersPreset),
+          options: [
+            HermesOption(
+              key: const ValueKey('cnx-headers-none'),
+              value: _HeaderPreset.none,
+              label: s.cnxHeadersPresetNone,
+            ),
+            HermesOption(
+              key: const ValueKey('cnx-headers-cloudflare'),
+              value: _HeaderPreset.cloudflare,
+              label: s.cnxHeadersPresetCloudflare,
+            ),
+            HermesOption(
+              key: const ValueKey('cnx-headers-custom'),
+              value: _HeaderPreset.custom,
+              label: s.cnxHeadersPresetCustom,
+            ),
+          ],
+          onChanged: _busy
+              ? null
+              : (v) => setState(() => _headerPreset = v),
+        ),
+      ),
+      if (_headerPreset == _HeaderPreset.cloudflare) ...[
+        _row(
+          6,
+          HermesField(
+            fieldKey: const ValueKey('cnx-cf-client-id'),
+            controller: _cfClientId,
+            label: s.cnxCfClientId,
+            autocorrect: false,
+            enableSuggestions: false,
+            textInputAction: TextInputAction.next,
+          ),
+        ),
+        _row(
+          7,
+          HermesField(
+            fieldKey: const ValueKey('cnx-cf-client-secret'),
+            controller: _cfClientSecret,
+            obscure: !_revealHeaderSecret,
+            label: s.cnxCfClientSecret,
+            autocorrect: false,
+            enableSuggestions: false,
+            enableIMEPersonalizedLearning: false,
+            textInputAction: TextInputAction.done,
+            suffix: IconButton(
+              tooltip: _revealHeaderSecret
+                  ? s.onb2HidePassword
+                  : s.onb2ShowPassword,
+              icon: Icon(
+                _revealHeaderSecret
+                    ? HIcons.visibility_off_rounded
+                    : HIcons.visibility_rounded,
+              ),
+              onPressed: () =>
+                  setState(() => _revealHeaderSecret = !_revealHeaderSecret),
+            ),
+          ),
+        ),
+      ],
+      if (_headerPreset == _HeaderPreset.custom) ...[
+        for (final row in _headerRows)
+          _row(
+            6,
+            Row(
+              children: [
+                Expanded(
+                  child: HermesField(
+                    fieldKey: ValueKey(
+                      'cnx-header-name-${identityHashCode(row)}',
+                    ),
+                    controller: row.name,
+                    label: s.cnxHeaderName,
+                    hint: 'X-Custom-Header',
+                    autocorrect: false,
+                    enableSuggestions: false,
+                  ),
+                ),
+                const SizedBox(width: HermesSpace.x2),
+                Expanded(
+                  child: HermesField(
+                    fieldKey: ValueKey(
+                      'cnx-header-value-${identityHashCode(row)}',
+                    ),
+                    controller: row.value,
+                    label: s.cnxHeaderValue,
+                    autocorrect: false,
+                    enableSuggestions: false,
+                  ),
+                ),
+                IconButton(
+                  tooltip: s.cnxRemoveHeader,
+                  icon: const Icon(Icons.close),
+                  onPressed: _busy ? null : () => _removeHeaderRow(row),
+                ),
+              ],
+            ),
+          ),
+        _row(
+          7,
+          TextButton.icon(
+            onPressed: _busy ? null : _addHeaderRow,
+            icon: const Icon(Icons.add),
+            label: Text(s.cnxAddHeader),
+          ),
+        ),
+      ],
+      if (_headerPreset != _HeaderPreset.none)
+        _row(
+          8,
+          Text(
+            s.cnxExtraHeadersNote,
+            key: const ValueKey('cnx-extra-headers-note'),
+            style: _small(c.textSecondary),
+          ),
+        ),
+    ]),
+  ];
+
   Widget _fields(List<Widget> children) => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: children,
@@ -784,7 +974,7 @@ class _ManualConnectPageState extends State<ManualConnectPage>
             ),
           ),
         ],
-        if (_method == ConnectMethod.browser)
+        if (_method == ConnectMethod.browser) ...[
           _row(
             3,
             Text(
@@ -793,6 +983,8 @@ class _ManualConnectPageState extends State<ManualConnectPage>
               style: _small(c.textSecondary),
             ),
           ),
+          ..._extraHeadersSection(s, c),
+        ],
         if (_method == ConnectMethod.token)
           _row(
             3,

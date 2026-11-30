@@ -20,6 +20,7 @@ import 'native_session_store.dart';
 import '../models/agent_profile.dart';
 import '../models/capability_matrix.dart';
 import '../models/connection.dart';
+import '../models/custom_headers.dart';
 import '../models/cron_job.dart';
 import '../models/core_read.dart';
 import '../utils/transport_privacy.dart';
@@ -1042,6 +1043,38 @@ class ConnectionManager {
     return orphans.length;
   }
 
+  /// Guarda (o borra, con un mapa vacío) las cabeceras HTTP extra de una
+  /// conexión. Los valores pueden ser secretos (p. ej. CF-Access-Client-Secret):
+  /// van al Keystore, nunca a prefs ni a logs.
+  Future<void> setExtraHeaders(
+    String connId,
+    Map<String, String> headers,
+  ) async {
+    final clean = CustomHeaders.sanitize(headers);
+    if (clean.isEmpty) {
+      await _secure.deleteExtraHeaders(connId);
+      return;
+    }
+    await _secure.writeExtraHeadersRaw(connId, jsonEncode(clean));
+  }
+
+  /// Cabeceras extra guardadas para una conexión (vacío si no hay ninguna).
+  Future<Map<String, String>> readExtraHeaders(String connId) async {
+    final raw = await _secure.readExtraHeadersRaw(connId);
+    if (raw == null || raw.trim().isEmpty) return const {};
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is! Map) return const {};
+      final headers = <String, String>{};
+      decoded.forEach((k, v) {
+        if (k is String && v is String) headers[k] = v;
+      });
+      return CustomHeaders.sanitize(headers);
+    } on FormatException {
+      return const {};
+    }
+  }
+
   Future<void> deleteConnection(String id) async {
     BotMentionRoster.shared.remove(id);
     _publishConnectionWillChange(id);
@@ -1076,6 +1109,7 @@ class ConnectionManager {
     await _secure.deleteApiKey(id);
     NativeSessionCoordinator.instance.invalidate(id);
     await _secure.deleteDashboardSecrets(id);
+    await _secure.deleteExtraHeaders(id);
     await _secure.deleteBridge(id);
     // Todos los datos con ámbito de esta conexión (caps, perfil activo, runs,
     // aprobaciones, sesiones archivadas/ocultas, borradores de memoria).
@@ -2272,6 +2306,7 @@ class DashboardClient {
     String? manualToken,
     String? basicUser,
     String? basicPass,
+    String? connectionId,
     http.Client? httpClientOverride,
     @visibleForTesting DateTime Function()? nowOverride,
     @visibleForTesting bool? simpleConnectOverride,
@@ -2281,6 +2316,7 @@ class DashboardClient {
        _manualToken = manualToken,
        _basicUser = basicUser,
        _basicPass = basicPass,
+       _connectionId = connectionId,
        _http = OriginBoundHttpClient(httpClientOverride, _kTimeout),
        _now = nowOverride ?? DateTime.now,
        simpleConnect = simpleConnectOverride ?? kSimpleConnectEnabled;
@@ -2300,6 +2336,7 @@ class DashboardClient {
       host: conn.dashboardHost,
       port: conn.dashboardPort,
       useHttps: conn.dashboardUseHttps,
+      connectionId: conn.id,
       httpClientOverride: httpClientOverride,
     );
     client._nativeOwner = conn.id;
@@ -2398,6 +2435,7 @@ class DashboardClient {
       basicPass: conn.dashboardAuthMode == AuthMode.basicAuth
           ? secrets?.password
           : null,
+      connectionId: conn.id,
       httpClientOverride: httpClientOverride,
       simpleConnectOverride: simpleConnectOverride,
     ).._nativeOwner = conn.id;
@@ -2764,6 +2802,42 @@ class DashboardClient {
   }
 
   Future<Map<String, String>> _authHeaders() async {
+    final base = await _authHeadersBase();
+    final extra = await _extraHeaders();
+    if (extra.isEmpty) return base;
+    return <String, String>{...base, ...extra};
+  }
+
+  // ── Cabeceras extra por conexión (Cloudflare Access y otras) ─────────
+  //
+  // Se leen del Keystore una vez por cliente (el cliente se recrea cuando la
+  // conexión cambia) y se inyectan SOLO en peticiones a esta baseUrl, que es
+  // la única a la que apunta este cliente (OriginBoundHttpClient).
+
+  final String? _connectionId;
+  Map<String, String>? _extraHeaderCache;
+
+  Future<Map<String, String>> _extraHeaders() async {
+    final cached = _extraHeaderCache;
+    if (cached != null) return cached;
+    final id = _connectionId;
+    if (id == null) return const {};
+    final raw = await SecureStorage().readExtraHeadersRaw(id);
+    if (raw == null || raw.trim().isEmpty) return _extraHeaderCache = const {};
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is! Map) return _extraHeaderCache = const {};
+      final headers = <String, String>{};
+      decoded.forEach((k, v) {
+        if (k is String && v is String) headers[k] = v;
+      });
+      return _extraHeaderCache = CustomHeaders.sanitize(headers);
+    } on FormatException {
+      return _extraHeaderCache = const {};
+    }
+  }
+
+  Future<Map<String, String>> _authHeadersBase() async {
     _requireOpen();
     await _ensureSecrets();
     _requireOpen();
@@ -3059,6 +3133,7 @@ class DashboardClient {
       final basic = _basicAuthHeader;
       final headers = <String, dynamic>{};
       if (basic != null) headers['Authorization'] = basic;
+      headers.addAll(await _extraHeaders());
       if (ticket != null && ticket.isNotEmpty) {
         return DashboardWebSocketAuth(
           queryName: 'ticket',

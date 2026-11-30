@@ -88,6 +88,22 @@ class SecureStorage {
   Future<void> deleteDashboardSecret(String connectionId, String field) =>
       _storage.delete(key: _dashKey(connectionId, field));
 
+  // ── Cabeceras HTTP extra por conexión (p. ej. Cloudflare Access) ──────
+  //
+  // Los valores pueden ser secretos: Keystore, nunca prefs. Se guardan como
+  // JSON {nombre: valor}.
+
+  static String _headersKey(String connectionId) => 'headers_json_$connectionId';
+
+  Future<String?> readExtraHeadersRaw(String connectionId) =>
+      _storage.read(key: _headersKey(connectionId));
+
+  Future<void> writeExtraHeadersRaw(String connectionId, String json) =>
+      _storage.write(key: _headersKey(connectionId), value: json);
+
+  Future<void> deleteExtraHeaders(String connectionId) =>
+      _storage.delete(key: _headersKey(connectionId));
+
   Future<void> deleteDashboardSecrets(String connectionId) async {
     for (final f in const ['token', 'user', 'pass']) {
       await _storage.delete(key: _dashKey(connectionId, f));
