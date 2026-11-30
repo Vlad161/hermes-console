@@ -427,8 +427,8 @@ void main() {
           return true;
         },
       );
-      // The section exists only for the browser sign-in.
-      expect(find.byKey(const ValueKey('cnx-headers-preset')), findsNothing);
+      // The header section is available for every sign-in method.
+      expect(find.byKey(const ValueKey('cnx-headers-preset')), findsOneWidget);
       await _method(tester, 'browser');
       expect(find.byKey(const ValueKey('cnx-headers-preset')), findsOneWidget);
       await _tap(tester, 'cnx-headers-preset');

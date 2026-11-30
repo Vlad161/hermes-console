@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
+import 'dart:convert';
+
 /// Cabeceras HTTP extra por conexión (p. ej. Cloudflare Access).
 ///
 /// Los valores pueden ser secretos (CF-Access-Client-Secret): se guardan en el
@@ -71,5 +73,22 @@ abstract final class CustomHeaders {
       out[e.key] = e.value;
     }
     return out;
+  }
+
+  /// JSON almacenado en el Keystore → mapa saneado. Nunca lanza: un valor
+  /// corrupto se trata como «sin cabeceras».
+  static Map<String, String> decode(String? raw) {
+    if (raw == null || raw.trim().isEmpty) return const {};
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is! Map) return const {};
+      final headers = <String, String>{};
+      decoded.forEach((k, v) {
+        if (k is String && v is String) headers[k] = v;
+      });
+      return sanitize(headers);
+    } on FormatException {
+      return const {};
+    }
   }
 }

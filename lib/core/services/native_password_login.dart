@@ -9,6 +9,7 @@ import 'package:http/http.dart' as http;
 import '../utils/transport_privacy.dart';
 import 'mobile_oauth.dart';
 import 'origin_bound_http_client.dart';
+import 'secure_storage.dart';
 
 enum NativePasswordFailure {
   /// 401/403 from `/auth/password-login`.
@@ -51,6 +52,17 @@ class NativePasswordLogin {
   final DateTime Function() _now;
   final Duration timeout;
   http.Client? _client;
+  Map<String, String>? _extraHeadersCache;
+
+  /// Cabeceras extra de la conexión (Cloudflare Access y otras). Se leen una
+  /// vez por intento: el primer request ya debe llevarlas (el Dashboard puede
+  /// estar detrás de un Access que responde 302/HTML sin ellas).
+  Future<Map<String, String>> _extraHeaders(String connectionId) async {
+    final cached = _extraHeadersCache;
+    if (cached != null) return cached;
+    return _extraHeadersCache =
+        await SecureStorage().readExtraHeaders(connectionId);
+  }
   bool _cancelled = false;
 
   void cancel() {
@@ -105,6 +117,7 @@ class NativePasswordLogin {
         final req = http.Request(method, Uri.parse('$target$path'))
           ..followRedirects = false;
         req.headers['Content-Type'] = 'application/json';
+        req.headers.addAll(await _extraHeaders(connectionId));
         if (cookie != null) req.headers['Cookie'] = cookie;
         if (body != null) req.body = jsonEncode(body);
         return client.send(req).then(http.Response.fromStream).timeout(timeout);
